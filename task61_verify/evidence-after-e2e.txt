@@ -1,0 +1,20 @@
+origin http  : 127.0.0.1:46569
+target http  : 127.0.0.1:37519
+target https : 127.0.0.1:43171 (TLS, trustme CA)
+====================================================================================================
+[PASS] sync cross-host strips Auth/Cookie/Proxy-Auth, keeps safe headers
+       final=http://127.0.0.1:37519/target?case=cross-host auth='<stripped>' cookie='<stripped>' proxy-auth='<stripped>' x-safe='safe-value'
+[PASS] sync cross-scheme http->https strips sensitive headers, keeps safe
+       final=https://127.0.0.1:43171/target?case=cross-scheme auth='<stripped>' cookie='<stripped>' x-safe='safe-value'
+[PASS] sync relative Location resolves on same origin and keeps credentials
+       final=http://127.0.0.1:46569/target?case=relative auth='Bearer same-origin' history=1
+[PASS] sync client cookies are stripped on cross-host redirect
+       final=http://127.0.0.1:37519/target?case=cross-host cookie='<absent>'
+[PASS] sync redirect loop raises TooManyRedirects with request context
+       error=TooManyRedirects('Exceeded maximum allowed redirects.') request_url=http://127.0.0.1:46569/loop
+[PASS] async cross-host policy matches sync
+       final=http://127.0.0.1:37519/target?case=cross-host sensitive_present=[] x-safe='safe-value'
+[PASS] async cross-scheme policy matches sync
+       final=https://127.0.0.1:43171/target?case=cross-scheme sensitive_present=[]
+====================================================================================================
+TOTAL: 7/7 scenario(s) passed

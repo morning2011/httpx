@@ -448,6 +448,24 @@ The `history` property of the response can be used to inspect any followed redir
 It contains a list of any redirect responses that were followed, in the order
 in which they were made.
 
+When following a redirect, HTTPX applies an origin-based header policy. An
+origin is the combination of the URL scheme, host and port (with the default
+ports `80` for `http` and `443` for `https` normalized). If the redirect
+target is a different origin -- including a cross-host redirect, a port
+change, or a cross-scheme redirect such as `http://example.com/` ->
+`https://example.com/` -- the sensitive credential headers `Authorization`,
+`Cookie` and `Proxy-Authorization` are stripped from the redirect request.
+All other headers (for example `User-Agent`, `Accept`, or custom
+`X-...` headers) are preserved, and the `Host` header is updated to the
+redirect target.
+
+Cookies are handled through the client cookie store: on same-origin
+redirects the `Cookie` header is re-derived from the jar (which also includes
+cookies set by the redirect response), while on cross-origin redirects no
+cookies are attached to the target request. Redirect loops still raise
+`TooManyRedirects`, and relative `Location` headers are resolved against the
+request URL as usual.
+
 ## Timeouts
 
 HTTPX defaults to including reasonable timeouts for all network operations,

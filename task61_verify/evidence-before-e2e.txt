@@ -1,0 +1,20 @@
+origin http  : 127.0.0.1:35651
+target http  : 127.0.0.1:35001
+target https : 127.0.0.1:42099 (TLS, trustme CA)
+====================================================================================================
+[FAIL] sync cross-host strips Auth/Cookie/Proxy-Auth, keeps safe headers
+       final=http://127.0.0.1:35001/target?case=cross-host auth='<stripped>' cookie='<stripped>' proxy-auth='Basic cmVhbDpzZWNyZXQ=' x-safe='safe-value'
+[FAIL] sync cross-scheme http->https strips sensitive headers, keeps safe
+       final=https://127.0.0.1:42099/target?case=cross-scheme auth='<stripped>' cookie='<stripped>' x-safe='safe-value'
+[PASS] sync relative Location resolves on same origin and keeps credentials
+       final=http://127.0.0.1:35651/target?case=relative auth='Bearer same-origin' history=1
+[FAIL] sync client cookies are stripped on cross-host redirect
+       final=http://127.0.0.1:35001/target?case=cross-host cookie='client_session=jar-secret'
+[PASS] sync redirect loop raises TooManyRedirects with request context
+       error=TooManyRedirects('Exceeded maximum allowed redirects.') request_url=http://127.0.0.1:35651/loop
+[FAIL] async cross-host policy matches sync
+       final=http://127.0.0.1:35001/target?case=cross-host sensitive_present=['proxy-authorization'] x-safe='safe-value'
+[FAIL] async cross-scheme policy matches sync
+       final=https://127.0.0.1:42099/target?case=cross-scheme sensitive_present=['proxy-authorization']
+====================================================================================================
+TOTAL: 2/7 scenario(s) passed

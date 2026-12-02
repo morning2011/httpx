@@ -298,13 +298,15 @@ def test_same_domain_redirect():
     assert response.json()["headers"]["authorization"] == "abc"
 
 
-def test_same_domain_https_redirect_with_auth_header():
+def test_same_domain_https_redirect_strips_auth_header():
+    # A same-host HTTP -> HTTPS upgrade changes the scheme component of the
+    # origin, so the sensitive Authorization header is stripped by policy.
     client = httpx.Client(transport=httpx.MockTransport(redirects))
     url = "http://example.org/cross_domain"
     headers = {"Authorization": "abc"}
     response = client.get(url, headers=headers, follow_redirects=True)
     assert response.url == "https://example.org/cross_domain_target"
-    assert response.json()["headers"]["authorization"] == "abc"
+    assert "authorization" not in response.json()["headers"]
 
 
 def test_body_redirect():

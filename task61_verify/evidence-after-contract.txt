@@ -1,0 +1,36 @@
+============================= test session starts ==============================
+platform linux -- Python 3.12.3, pytest-8.4.1, pluggy-1.7.0 -- /srv/fb2/morning2011/0061-httpx-6-a9af540b/.venv-task61/bin/python
+cachedir: .pytest_cache
+rootdir: /srv/fb2/morning2011/0061-httpx-6-a9af540b
+configfile: pyproject.toml
+plugins: anyio-4.16.0
+collecting ... collected 26 items
+
+tests/client/test_redirect_policy.py::test_origin_key_normalizes_scheme_host_and_default_ports PASSED [  3%]
+tests/client/test_redirect_policy.py::test_redirect_origin_changed_matrix[https://a.example.com/-https://a.example.com/path-False] PASSED [  7%]
+tests/client/test_redirect_policy.py::test_redirect_origin_changed_matrix[https://a.example.com:443/-https://a.example.com/-False] PASSED [ 11%]
+tests/client/test_redirect_policy.py::test_redirect_origin_changed_matrix[http://a.example.com/-http://a.example.com:80/-False] PASSED [ 15%]
+tests/client/test_redirect_policy.py::test_redirect_origin_changed_matrix[https://a.example.com/-https://b.example.com/-True] PASSED [ 19%]
+tests/client/test_redirect_policy.py::test_redirect_origin_changed_matrix[http://a.example.com/-https://a.example.com/-True] PASSED [ 23%]
+tests/client/test_redirect_policy.py::test_redirect_origin_changed_matrix[https://a.example.com/-https://a.example.com:8443/-True] PASSED [ 26%]
+tests/client/test_redirect_policy.py::test_redirect_origin_changed_matrix[http://a.example.com:8080/-https://a.example.com:8443/-True] PASSED [ 30%]
+tests/client/test_redirect_policy.py::test_strip_sensitive_headers_is_case_insensitive_and_complete PASSED [ 34%]
+tests/client/test_redirect_policy.py::test_cross_host_redirect_strips_sensitive_headers_and_keeps_safe PASSED [ 38%]
+tests/client/test_redirect_policy.py::test_cross_scheme_same_host_redirect_strips_sensitive_headers PASSED [ 42%]
+tests/client/test_redirect_policy.py::test_cross_host_and_cross_scheme_redirect_strips PASSED [ 46%]
+tests/client/test_redirect_policy.py::test_same_origin_relative_redirect_keeps_authorization_and_safe_headers PASSED [ 50%]
+tests/client/test_redirect_policy.py::test_relative_location_with_dot_segment_resolves_and_stays_diagnosable PASSED [ 53%]
+tests/client/test_redirect_policy.py::test_client_cookies_do_not_cross_origin_on_redirect PASSED [ 57%]
+tests/client/test_redirect_policy.py::test_client_cookies_are_reattached_on_same_origin_redirect PASSED [ 61%]
+tests/client/test_redirect_policy.py::test_set_cookie_from_redirect_origin_is_not_sent_cross_origin PASSED [ 65%]
+tests/client/test_redirect_policy.py::test_next_request_applies_same_policy_when_not_following PASSED [ 69%]
+tests/client/test_redirect_policy.py::test_redirect_loop_still_raises_diagnostic_too_many_redirects PASSED [ 73%]
+tests/client/test_redirect_policy.py::test_invalid_location_still_raises_remote_protocol_error_with_request PASSED [ 76%]
+tests/client/test_redirect_policy.py::test_async_cross_origin_policy_matches_sync[asyncio] PASSED [ 80%]
+tests/client/test_redirect_policy.py::test_async_cross_scheme_upgrade_strips_sensitive_headers[asyncio] PASSED [ 84%]
+tests/client/test_redirect_policy.py::test_async_next_request_applies_same_policy[asyncio] PASSED [ 88%]
+tests/client/test_redirect_policy.py::test_async_cross_origin_policy_matches_sync[trio] PASSED [ 92%]
+tests/client/test_redirect_policy.py::test_async_cross_scheme_upgrade_strips_sensitive_headers[trio] PASSED [ 96%]
+tests/client/test_redirect_policy.py::test_async_next_request_applies_same_policy[trio] PASSED [100%]
+
+============================== 26 passed in 0.05s ==============================

@@ -1,0 +1,100 @@
+
+### A cross-host https->https (explicit Auth+Cookie+safe)
+  start   : https://a.example.com/start
+  redirect: https://b.example.org/target
+  final   : https://b.example.org/target
+  Authorization : '— stripped —'
+  Cookie        : '— absent —'
+  X-Safe-Header : 'keep-me'
+  X-Trace       : 'trace-abc'
+  Host          : 'b.example.org'
+
+### B same-host http->https :80->:443 (explicit Auth+Cookie+safe)
+  start   : http://a.example.com/start
+  redirect: https://a.example.com/target
+  final   : https://a.example.com/target
+  Authorization : 'Bearer SECRET'
+  Cookie        : '— absent —'
+  X-Safe-Header : 'keep-me'
+  X-Trace       : 'trace-abc'
+  Host          : 'a.example.com'
+
+### C cross-host AND cross-scheme http://a.com -> https://b.org
+  start   : http://a.example.com/start
+  redirect: https://b.example.org/target
+  final   : https://b.example.org/target
+  Authorization : '— stripped —'
+  Cookie        : '— absent —'
+  X-Safe-Header : 'keep-me'
+  X-Trace       : 'trace-abc'
+  Host          : 'b.example.org'
+
+### D same-origin https->https (control)
+  start   : https://a.example.com/start
+  redirect: https://a.example.com/target
+  final   : https://a.example.com/target
+  Authorization : 'Bearer SECRET'
+  Cookie        : '— absent —'
+  X-Safe-Header : 'keep-me'
+  X-Trace       : 'trace-abc'
+  Host          : 'a.example.com'
+
+### E same-host http:8080->https:8443
+  start   : http://a.example.com:8080/start
+  redirect: https://a.example.com:8443/target
+  final   : https://a.example.com:8443/target
+  Authorization : '— stripped —'
+  Cookie        : '— absent —'
+  X-Safe-Header : 'keep-me'
+  X-Trace       : 'trace-abc'
+  Host          : 'a.example.com:8443'
+
+### F Client(cookies={...}) cross-host redirect
+  start   : https://a.example.com/setcookie
+  redirect: https://b.example.org/target
+  final   : https://b.example.org/target
+  Authorization : '— stripped —'
+  Cookie        : 'client_cookie=constructor-value'
+  X-Safe-Header : '— absent —'
+  X-Trace       : '— absent —'
+  Host          : 'b.example.org'
+
+### G per-request cookies= cross-host
+  start   : https://a.example.com/start
+  redirect: https://b.example.org/target
+  final   : https://b.example.org/target
+  Authorization : '— stripped —'
+  Cookie        : '— absent —'
+  X-Safe-Header : '— absent —'
+  X-Trace       : '— absent —'
+  Host          : 'b.example.org'
+
+### H per-request cookies= same-origin
+  start   : https://a.example.com/start
+  redirect: https://a.example.com/target
+  final   : https://a.example.com/target
+  Authorization : '— stripped —'
+  Cookie        : '— absent —'
+  X-Safe-Header : '— absent —'
+  X-Trace       : '— absent —'
+  Host          : 'a.example.com'
+
+### I auth=(user,pass) cross-host
+  start   : https://a.example.com/start
+  redirect: https://b.example.org/target
+  final   : https://b.example.org/target
+  Authorization : '— stripped —'
+  Cookie        : '— absent —'
+  X-Safe-Header : 'keep-me'
+  X-Trace       : 'trace-abc'
+  Host          : 'b.example.org'
+
+### J Proxy-Authorization + custom secret headers cross-host
+  start   : https://a.example.com/start
+  redirect: https://b.example.org/target
+  final   : https://b.example.org/target
+  Authorization : '— stripped —'
+  Cookie        : '— absent —'
+  X-Safe-Header : 'keep-me'
+  X-Trace       : 'trace-abc'
+  Host          : 'b.example.org'

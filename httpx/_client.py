@@ -27,6 +27,7 @@ from ._exceptions import (
     request_context,
 )
 from ._models import Cookies, Headers, Request, Response
+from ._redirects import redirect_origin_changed, strip_sensitive_headers
 from ._status_codes import codes
 from ._transports.base import AsyncBaseTransport, BaseTransport
 from ._transports.default import AsyncHTTPTransport, HTTPTransport
@@ -58,37 +59,9 @@ __all__ = ["USE_CLIENT_DEFAULT", "AsyncClient", "Client"]
 T = typing.TypeVar("T", bound="Client")
 U = typing.TypeVar("U", bound="AsyncClient")
 
-
-def _is_https_redirect(url: URL, location: URL) -> bool:
-    """
-    Return 'True' if 'location' is a HTTPS upgrade of 'url'
-    """
-    if url.host != location.host:
-        return False
-
-    return (
-        url.scheme == "http"
-        and _port_or_default(url) == 80
-        and location.scheme == "https"
-        and _port_or_default(location) == 443
-    )
-
-
-def _port_or_default(url: URL) -> int | None:
-    if url.port is not None:
-        return url.port
-    return {"http": 80, "https": 443}.get(url.scheme)
-
-
-def _same_origin(url: URL, other: URL) -> bool:
-    """
-    Return 'True' if the given URLs share the same origin.
-    """
-    return (
-        url.scheme == other.scheme
-        and url.host == other.host
-        and _port_or_default(url) == _port_or_default(other)
-    )
+# The redirect origin comparison and the sensitive-header stripping policy
+# live in `httpx._redirects`, so the sync and async call chains (and the
+# `Response.next_request` entry point) share one implementation.
 
 
 class UseClientDefault:
@@ -481,7 +454,22 @@ class BaseClient:
         url = self._redirect_url(request, response)
         headers = self._redirect_headers(request, url, method)
         stream = self._redirect_stream(request, method)
-        cookies = Cookies(self.cookies)
+
+        if redirect_origin_changed(request.url, url):
+            # The redirect crosses an origin boundary. The sensitive
+            # `Cookie` header was already removed from `headers` by
+            # `_redirect_headers`; do not re-attach cookies from the client
+            # jar either, so that origin-bound session state (including
+            # client-default cookies without an explicit domain) cannot leak
+            # to the redirect target.
+            cookies: Cookies | None = None
+        else:
+            # Stay on the same origin: derive the `Cookie` header from the
+            # client cookie store (which includes cookies set by the redirect
+            # response itself) rather than forwarding the stale outgoing
+            # `Cookie` header verbatim.
+            cookies = Cookies(self.cookies)
+
         return Request(
             method=method,
             url=url,
@@ -546,16 +534,29 @@ class BaseClient:
     def _redirect_headers(self, request: Request, url: URL, method: str) -> Headers:
         """
         Return the headers that should be used for the redirect request.
+
+        The redirect policy is origin based (scheme, host and port). When the
+        redirect target is a different origin -- including a cross-scheme
+        redirect such as ``http`` -> ``https`` on the same host -- the
+        sensitive credential headers configured in
+        `httpx._redirects.SENSITIVE_REDIRECT_HEADERS` are stripped, while all
+        other ("safe") headers are preserved. The ``Host`` header is updated
+        to the redirect target's authority.
         """
         headers = Headers(request.headers)
 
-        if not _same_origin(url, request.url):
-            if not _is_https_redirect(request.url, url):
-                # Strip Authorization headers when responses are redirected
-                # away from the origin. (Except for direct HTTP to HTTPS redirects.)
-                headers.pop("Authorization", None)
+        if redirect_origin_changed(request.url, url):
+            stripped = strip_sensitive_headers(headers)
+            if stripped:
+                logger.debug(
+                    "Stripped sensitive redirect header(s) %s when redirecting "
+                    "from %r to %r (cross-origin).",
+                    ", ".join(stripped),
+                    request.url,
+                    url,
+                )
 
-            # Update the Host header.
+            # Update the Host header to the redirect target's authority.
             headers["Host"] = url.netloc.decode("ascii")
 
         if method != request.method and method == "GET":
@@ -566,6 +567,8 @@ class BaseClient:
 
         # We should use the client cookie store to determine any cookie header,
         # rather than whatever was on the original outgoing request.
+        # (`_build_redirect_request` only re-attaches jar cookies for
+        # same-origin redirects; cross-origin redirects remain cookieless.)
         headers.pop("Cookie", None)
 
         return headers

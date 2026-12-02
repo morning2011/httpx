@@ -257,7 +257,10 @@ def test_not_same_origin():
     assert headers["Host"] == origin.netloc.decode("ascii")
 
 
-def test_is_https_redirect():
+def test_https_upgrade_redirect_strips_authorization():
+    # A direct HTTP -> HTTPS upgrade on the same host is still a cross-scheme
+    # origin change. The redirect policy strips the sensitive Authorization
+    # header instead of preserving it.
     url = httpx.URL("https://example.com")
     request = httpx.Request(
         "GET", "http://example.com", headers={"Authorization": "empty"}
@@ -266,7 +269,7 @@ def test_is_https_redirect():
     client = httpx.Client()
     headers = client._redirect_headers(request, url, "GET")
 
-    assert "Authorization" in headers
+    assert "Authorization" not in headers
 
 
 def test_is_not_https_redirect():

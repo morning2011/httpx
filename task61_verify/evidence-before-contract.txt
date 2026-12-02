@@ -1,0 +1,214 @@
+.........FFF..F..F..FFFFFF                                               [100%]
+=================================== FAILURES ===================================
+_______ test_cross_host_redirect_strips_sensitive_headers_and_keeps_safe _______
+
+    def test_cross_host_redirect_strips_sensitive_headers_and_keeps_safe():
+        client = httpx.Client(transport=httpx.MockTransport(policy_handler))
+        response = client.get(
+            "https://origin.example.com/cross-host",
+            headers={**SENSITIVE_HEADERS, **SAFE_HEADERS},
+            follow_redirects=True,
+        )
+    
+        assert response.status_code == 200
+        assert response.url == "https://target.example.net/target"
+        headers = _target_headers(response)
+    
+        assert "authorization" not in headers
+        assert "cookie" not in headers
+>       assert "proxy-authorization" not in headers
+E       AssertionError: assert 'proxy-authorization' not in {'accept': '*/*', 'accept-encoding': 'gzip, deflate, br, zstd', 'connection': 'keep-alive', 'host': 'target.example.net', ...}
+
+tests/client/test_redirect_policy.py:171: AssertionError
+________ test_cross_scheme_same_host_redirect_strips_sensitive_headers _________
+
+    def test_cross_scheme_same_host_redirect_strips_sensitive_headers():
+        client = httpx.Client(transport=httpx.MockTransport(policy_handler))
+        response = client.get(
+            "http://origin.example.com/cross-scheme-upgrade",
+            headers={**SENSITIVE_HEADERS, **SAFE_HEADERS},
+            follow_redirects=True,
+        )
+    
+        assert response.status_code == 200
+        assert response.url == "https://origin.example.com/target"
+        headers = _target_headers(response)
+    
+>       assert "authorization" not in headers
+E       AssertionError: assert 'authorization' not in {'accept': '*/*', 'accept-encoding': 'gzip, deflate, br, zstd', 'authorization': 'Bearer super-secret-token', 'connection': 'keep-alive', ...}
+
+tests/client/test_redirect_policy.py:192: AssertionError
+_______________ test_cross_host_and_cross_scheme_redirect_strips _______________
+
+    def test_cross_host_and_cross_scheme_redirect_strips():
+        client = httpx.Client(transport=httpx.MockTransport(policy_handler))
+        response = client.get(
+            "http://origin.example.com/cross-host-and-scheme",
+            headers=SENSITIVE_HEADERS,
+            follow_redirects=True,
+        )
+    
+        assert response.status_code == 200
+        headers = _target_headers(response)
+        assert "authorization" not in headers
+        assert "cookie" not in headers
+>       assert "proxy-authorization" not in headers
+E       AssertionError: assert 'proxy-authorization' not in {'accept': '*/*', 'accept-encoding': 'gzip, deflate, br, zstd', 'connection': 'keep-alive', 'host': 'target.example.net', ...}
+
+tests/client/test_redirect_policy.py:212: AssertionError
+_____________ test_client_cookies_do_not_cross_origin_on_redirect ______________
+
+    def test_client_cookies_do_not_cross_origin_on_redirect():
+        client = httpx.Client(
+            cookies={"client_session": "client-default-secret"},
+            transport=httpx.MockTransport(policy_handler),
+        )
+        response = client.get(
+            "https://origin.example.com/cross-host", follow_redirects=True
+        )
+    
+        assert response.status_code == 200
+        headers = _target_headers(response)
+>       assert "cookie" not in headers
+E       AssertionError: assert 'cookie' not in {'accept': '*/*', 'accept-encoding': 'gzip, deflate, br, zstd', 'connection': 'keep-alive', 'cookie': 'client_session=client-default-secret', ...}
+
+tests/client/test_redirect_policy.py:256: AssertionError
+___________ test_next_request_applies_same_policy_when_not_following ___________
+
+    def test_next_request_applies_same_policy_when_not_following():
+        client = httpx.Client(transport=httpx.MockTransport(policy_handler))
+        request = client.build_request(
+            "GET",
+            "https://origin.example.com/cross-host",
+            headers={**SENSITIVE_HEADERS, **SAFE_HEADERS},
+        )
+        response = client.send(request, follow_redirects=False)
+    
+        assert response.status_code == 303
+        assert response.next_request is not None
+        next_headers = {k.lower(): v for k, v in response.next_request.headers.items()}
+        assert "authorization" not in next_headers
+        assert "cookie" not in next_headers
+>       assert "proxy-authorization" not in next_headers
+E       AssertionError: assert 'proxy-authorization' not in {'accept': '*/*', 'accept-encoding': 'gzip, deflate, br, zstd', 'connection': 'keep-alive', 'host': 'target.example.net', ...}
+
+tests/client/test_redirect_policy.py:304: AssertionError
+_____________ test_async_cross_origin_policy_matches_sync[asyncio] _____________
+
+    @pytest.mark.anyio
+    async def test_async_cross_origin_policy_matches_sync():
+        async with httpx.AsyncClient(
+            transport=httpx.MockTransport(policy_handler)
+        ) as client:
+            response = await client.get(
+                "https://origin.example.com/cross-host",
+                headers={**SENSITIVE_HEADERS, **SAFE_HEADERS},
+                follow_redirects=True,
+            )
+            assert response.status_code == 200
+            headers = _target_headers(response)
+            assert "authorization" not in headers
+            assert "cookie" not in headers
+>           assert "proxy-authorization" not in headers
+E           AssertionError: assert 'proxy-authorization' not in {'accept': '*/*', 'accept-encoding': 'gzip, deflate, br, zstd', 'connection': 'keep-alive', 'host': 'target.example.net', ...}
+
+tests/client/test_redirect_policy.py:368: AssertionError
+______ test_async_cross_scheme_upgrade_strips_sensitive_headers[asyncio] _______
+
+    @pytest.mark.anyio
+    async def test_async_cross_scheme_upgrade_strips_sensitive_headers():
+        async with httpx.AsyncClient(
+            transport=httpx.MockTransport(policy_handler)
+        ) as client:
+            response = await client.get(
+                "http://origin.example.com/cross-scheme-upgrade",
+                headers=SENSITIVE_HEADERS,
+                follow_redirects=True,
+            )
+            assert response.status_code == 200
+            headers = _target_headers(response)
+>           assert "authorization" not in headers
+E           AssertionError: assert 'authorization' not in {'accept': '*/*', 'accept-encoding': 'gzip, deflate, br, zstd', 'authorization': 'Bearer super-secret-token', 'connection': 'keep-alive', ...}
+
+tests/client/test_redirect_policy.py:384: AssertionError
+_____________ test_async_next_request_applies_same_policy[asyncio] _____________
+
+    @pytest.mark.anyio
+    async def test_async_next_request_applies_same_policy():
+        async with httpx.AsyncClient(
+            transport=httpx.MockTransport(policy_handler)
+        ) as client:
+            request = client.build_request(
+                "GET",
+                "https://origin.example.com/cross-host",
+                headers=SENSITIVE_HEADERS,
+            )
+            response = await client.send(request, follow_redirects=False)
+            assert response.next_request is not None
+            next_headers = {k.lower(): v for k, v in response.next_request.headers.items()}
+            assert "authorization" not in next_headers
+            assert "cookie" not in next_headers
+>           assert "proxy-authorization" not in next_headers
+E           AssertionError: assert 'proxy-authorization' not in {'accept': '*/*', 'accept-encoding': 'gzip, deflate, br, zstd', 'connection': 'keep-alive', 'host': 'target.example.net', ...}
+
+tests/client/test_redirect_policy.py:404: AssertionError
+______________ test_async_cross_origin_policy_matches_sync[trio] _______________
+
+    @pytest.mark.anyio
+    async def test_async_cross_origin_policy_matches_sync():
+        async with httpx.AsyncClient(
+            transport=httpx.MockTransport(policy_handler)
+        ) as client:
+            response = await client.get(
+                "https://origin.example.com/cross-host",
+                headers={**SENSITIVE_HEADERS, **SAFE_HEADERS},
+                follow_redirects=True,
+            )
+            assert response.status_code == 200
+            headers = _target_headers(response)
+            assert "authorization" not in headers
+            assert "cookie" not in headers
+>           assert "proxy-authorization" not in headers
+E           AssertionError: assert 'proxy-authorization' not in {'accept': '*/*', 'accept-encoding': 'gzip, deflate, br, zstd', 'connection': 'keep-alive', 'host': 'target.example.net', ...}
+
+tests/client/test_redirect_policy.py:368: AssertionError
+________ test_async_cross_scheme_upgrade_strips_sensitive_headers[trio] ________
+
+    @pytest.mark.anyio
+    async def test_async_cross_scheme_upgrade_strips_sensitive_headers():
+        async with httpx.AsyncClient(
+            transport=httpx.MockTransport(policy_handler)
+        ) as client:
+            response = await client.get(
+                "http://origin.example.com/cross-scheme-upgrade",
+                headers=SENSITIVE_HEADERS,
+                follow_redirects=True,
+            )
+            assert response.status_code == 200
+            headers = _target_headers(response)
+>           assert "authorization" not in headers
+E           AssertionError: assert 'authorization' not in {'accept': '*/*', 'accept-encoding': 'gzip, deflate, br, zstd', 'authorization': 'Bearer super-secret-token', 'connection': 'keep-alive', ...}
+
+tests/client/test_redirect_policy.py:384: AssertionError
+______________ test_async_next_request_applies_same_policy[trio] _______________
+
+    @pytest.mark.anyio
+    async def test_async_next_request_applies_same_policy():
+        async with httpx.AsyncClient(
+            transport=httpx.MockTransport(policy_handler)
+        ) as client:
+            request = client.build_request(
+                "GET",
+                "https://origin.example.com/cross-host",
+                headers=SENSITIVE_HEADERS,
+            )
+            response = await client.send(request, follow_redirects=False)
+            assert response.next_request is not None
+            next_headers = {k.lower(): v for k, v in response.next_request.headers.items()}
+            assert "authorization" not in next_headers
+            assert "cookie" not in next_headers
+>           assert "proxy-authorization" not in next_headers
+E           AssertionError: assert 'proxy-authorization' not in {'accept': '*/*', 'accept-encoding': 'gzip, deflate, br, zstd', 'connection': 'keep-alive', 'host': 'target.example.net', ...}
+
+tests/client/test_redirect_policy.py:404: AssertionError
+11 failed, 15 passed in 0.11s
