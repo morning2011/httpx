@@ -263,3 +263,82 @@ def test_proxy_with_mounts():
 
     transport = client._transport_for_url(httpx.URL("http://example.com"))
     assert transport == proxy_transport
+
+
+@pytest.mark.parametrize("client_class", [httpx.Client, httpx.AsyncClient])
+def test_transport_routing_with_default_port(client_class):
+    # Multiple transports mounted on the same scheme/host, distinguished by
+    # an explicit default port vs a non-default port. Requests must not fall
+    # through to the wrong (or the bare default) transport.
+    default_transport = httpx.MockTransport(lambda request: httpx.Response(200))
+    other_transport = httpx.MockTransport(lambda request: httpx.Response(201))
+    fallback_transport = httpx.MockTransport(lambda request: httpx.Response(202))
+
+    client = client_class(
+        transport=fallback_transport,
+        mounts={
+            "https://example.com:443": default_transport,
+            "https://example.com:8443": other_transport,
+        },
+    )
+
+    # The default port (explicit or normalized away) routes to the 443 mount.
+    assert client._transport_for_url(httpx.URL("https://example.com")) is (
+        default_transport
+    )
+    assert client._transport_for_url(httpx.URL("https://example.com:443")) is (
+        default_transport
+    )
+    # A non-default port routes to its own mount, never the default one.
+    assert client._transport_for_url(httpx.URL("https://example.com:8443")) is (
+        other_transport
+    )
+    # An unrelated host falls back to the standard transport.
+    assert client._transport_for_url(httpx.URL("https://other.com")) is (
+        fallback_transport
+    )
+
+
+@pytest.mark.parametrize("client_class", [httpx.Client, httpx.AsyncClient])
+def test_transport_routing_with_ipv6_literal(client_class):
+    # Equivalent IPv6 textual forms must resolve to the same mounted
+    # transport rather than falling back to the default transport.
+    mounted_transport = httpx.MockTransport(lambda request: httpx.Response(200))
+    fallback_transport = httpx.MockTransport(lambda request: httpx.Response(202))
+
+    client = client_class(
+        transport=fallback_transport,
+        mounts={"all://[::1]:8000": mounted_transport},
+    )
+
+    assert client._transport_for_url(httpx.URL("http://[::1]:8000")) is (
+        mounted_transport
+    )
+    assert client._transport_for_url(httpx.URL("http://[0:0:0:0:0:0:0:1]:8000")) is (
+        mounted_transport
+    )
+    # A different address or port must not match.
+    assert client._transport_for_url(httpx.URL("http://[::2]:8000")) is (
+        fallback_transport
+    )
+    assert client._transport_for_url(httpx.URL("http://[::1]:9000")) is (
+        fallback_transport
+    )
+
+
+@pytest.mark.parametrize("client_class", [httpx.Client, httpx.AsyncClient])
+def test_transport_routing_is_case_insensitive(client_class):
+    mounted_transport = httpx.MockTransport(lambda request: httpx.Response(200))
+    fallback_transport = httpx.MockTransport(lambda request: httpx.Response(202))
+
+    client = client_class(
+        transport=fallback_transport,
+        mounts={"https://example.com": mounted_transport},
+    )
+
+    assert client._transport_for_url(httpx.URL("HTTPS://EXAMPLE.COM/path")) is (
+        mounted_transport
+    )
+    assert client._transport_for_url(httpx.URL("https://example.com/path")) is (
+        mounted_transport
+    )

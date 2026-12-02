@@ -4,6 +4,18 @@ All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
+## Unreleased
+
+### Fixed
+
+* Transport mount (`URLPattern`) matching now normalizes URLs correctly when
+  multiple transports are mounted by scheme, host and port. An explicit
+  scheme default port (e.g. `https://example.com:443`) is treated as a concrete
+  port constraint, so requests on other ports no longer fall through to that
+  mount or to the default transport. IP literal hosts are matched semantically,
+  so equivalent IPv6 textual forms (e.g. `[::1]` and `[0:0:0:0:0:0:0:1]`)
+  resolve to the same mount. Scheme and host matching remains case-insensitive.
+
 ## 0.29.0 (26 November, 2026)
 
 * Minimum supported Python version is now 3.10

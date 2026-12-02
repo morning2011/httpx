@@ -117,6 +117,55 @@ def peek_filelike_length(stream: typing.Any) -> int | None:
     return length
 
 
+# The default ports that `URL(...)` normalizes away, so that `url.port`
+# is `None` whenever the explicit port matches the scheme default.
+# Pattern matching needs the *effective* port in order to tell an explicit
+# default port ("https://example.com:443") apart from an absent one.
+DEFAULT_PORTS = {"ftp": 21, "http": 80, "https": 443, "ws": 80, "wss": 443}
+
+
+def get_effective_port(port: int | None, scheme: str) -> int | None:
+    """
+    Return the port used when connecting to a URL, substituting the
+    scheme's default port when no explicit port component is present.
+    """
+    return port if port is not None else DEFAULT_PORTS.get(scheme)
+
+
+def _ip_address(
+    host: str,
+) -> ipaddress.IPv4Address | ipaddress.IPv6Address | None:
+    try:
+        return ipaddress.ip_address(host)
+    except ValueError:
+        return None
+
+
+def _pattern_has_port(pattern: str) -> bool:
+    """
+    Return `True` if the pattern URL explicitly includes a port component.
+
+    `URL.port` normalizes scheme default ports to `None`, which would make
+    e.g. "https://example.com:443" indistinguishable from
+    "https://example.com". Inspecting the raw pattern lets us preserve the
+    distinction without changing the public `URL` normalization.
+    """
+    # The authority follows the scheme separator ("scheme://") and ends
+    # at the first "/", "?" or "#" character.
+    _, _, authority = pattern.partition("://")
+    for delimiter in ("/", "?", "#"):
+        authority = authority.partition(delimiter)[0]
+
+    if "]" in authority:
+        # IPv6 literals are enclosed in square brackets, so any port
+        # component follows the closing bracket (e.g. "http://[::1]:80").
+        return "]:" in authority
+
+    # Outside of an IPv6 literal a colon in the host/port section (that
+    # is, after any userinfo component) indicates a port component.
+    return ":" in authority.rpartition("@")[2]
+
+
 class URLPattern:
     """
     A utility class currently used for making lookups against proxy keys...
@@ -157,6 +206,22 @@ class URLPattern:
     True
     >>> pattern.matches(httpx.URL("https://example.com"))
     False
+
+    # Explicit default ports are honored, rather than being treated as if
+    # no port had been specified...
+    >>> pattern = URLPattern("https://example.com:443")
+    >>> pattern.matches(httpx.URL("https://example.com"))
+    True
+    >>> pattern.matches(httpx.URL("https://example.com:8443"))
+    False
+
+    # IP literals are matched semantically, so equivalent IPv6 textual
+    # forms refer to the same host...
+    >>> pattern = URLPattern("all://[::1]")
+    >>> pattern.matches(httpx.URL("http://[::1]"))
+    True
+    >>> pattern.matches(httpx.URL("http://[0:0:0:0:0:0:0:1]"))
+    True
     """
 
     def __init__(self, pattern: str) -> None:
@@ -174,32 +239,53 @@ class URLPattern:
         self.scheme = "" if url.scheme == "all" else url.scheme
         self.host = "" if url.host == "*" else url.host
         self.port = url.port
+        # `URL.port` collapses scheme default ports to `None`, so we keep
+        # track of whether a port was explicitly present in the pattern.
+        self.has_port = _pattern_has_port(pattern)
         if not url.host or url.host == "*":
             self.host_regex: typing.Pattern[str] | None = None
+            self.host_ip: ipaddress.IPv4Address | ipaddress.IPv6Address | None = None
         elif url.host.startswith("*."):
             # *.example.com should match "www.example.com", but not "example.com"
             domain = re.escape(url.host[2:])
             self.host_regex = re.compile(f"^.+\\.{domain}$")
+            self.host_ip = None
         elif url.host.startswith("*"):
             # *example.com should match "www.example.com" and "example.com"
             domain = re.escape(url.host[1:])
             self.host_regex = re.compile(f"^(.+\\.)?{domain}$")
+            self.host_ip = None
         else:
-            # example.com should match "example.com" but not "www.example.com"
-            domain = re.escape(url.host)
-            self.host_regex = re.compile(f"^{domain}$")
+            # IP literals are compared semantically rather than as
+            # strings, so that equivalent IPv4/IPv6 textual forms match.
+            self.host_ip = _ip_address(url.host)
+            if self.host_ip is None:
+                # example.com should match "example.com" but not "www.example.com"
+                domain = re.escape(url.host)
+                self.host_regex = re.compile(f"^{domain}$")
+            else:
+                self.host_regex = None
 
     def matches(self, other: URL) -> bool:
         if self.scheme and self.scheme != other.scheme:
             return False
-        if (
-            self.host
-            and self.host_regex is not None
-            and not self.host_regex.match(other.host)
-        ):
-            return False
-        if self.port is not None and self.port != other.port:
-            return False
+        if self.host:
+            if self.host_ip is not None:
+                # Compare IP addresses by value, ignoring differences in
+                # textual representation such as "::1" vs "0:0:0:0:0:0:0:1".
+                other_ip = _ip_address(other.host)
+                if other_ip is None or other_ip != self.host_ip:
+                    return False
+            elif self.host_regex is not None and not self.host_regex.match(other.host):
+                return False
+        if self.has_port:
+            # Compare effective ports so that an explicit default port
+            # matches a URL whose port was normalized away, and nothing
+            # else.
+            pattern_port = get_effective_port(self.port, self.scheme)
+            other_port = get_effective_port(other.port, other.scheme)
+            if pattern_port != other_port:
+                return False
         return True
 
     @property
@@ -208,8 +294,9 @@ class URLPattern:
         The priority allows URLPattern instances to be sortable, so that
         we can match from most specific to least specific.
         """
-        # URLs with a port should take priority over URLs without a port.
-        port_priority = 0 if self.port is not None else 1
+        # URLs with a port (including an explicit scheme default port)
+        # should take priority over URLs without a port.
+        port_priority = 0 if self.has_port else 1
         # Longer hostnames should match first.
         host_priority = -len(self.host)
         # Longer schemes should match first.

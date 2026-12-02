@@ -127,6 +127,40 @@ def test_get_environment_proxies(environment, proxies):
         ("http://", "https://example.com", False),
         ("all://", "https://example.com:123", True),
         ("", "https://example.com:123", True),
+        # URL matching is case-insensitive for the scheme and host.
+        ("http://example.com", "HTTP://EXAMPLE.COM", True),
+        ("HTTP://Example.COM", "http://example.com", True),
+        # Explicit scheme default ports are honored rather than being
+        # treated as if no port had been specified.
+        ("https://example.com:443", "https://example.com", True),
+        ("https://example.com:443", "https://example.com:443", True),
+        ("https://example.com:443", "https://example.com:8443", False),
+        ("http://example.com:80", "http://example.com", True),
+        ("http://example.com:80", "http://example.com:8080", False),
+        # A pattern without a port still matches any port.
+        ("https://example.com", "https://example.com:8443", True),
+        # Default ports are scheme-specific.
+        ("http://example.com:80", "https://example.com:443", False),
+        # Wildcard host with an explicit port.
+        ("all://*:1234", "http://example.com:1234", True),
+        ("all://*:1234", "http://example.com:1235", False),
+        # IPv6 literals are matched semantically across equivalent
+        # textual representations.
+        ("all://[::1]", "http://[::1]", True),
+        ("all://[::1]", "http://[0:0:0:0:0:0:0:1]", True),
+        ("all://[::1]", "http://[::2]", False),
+        (
+            "all://[::ffff:192.168.0.1]",
+            "http://[::ffff:c0a8:1]",
+            True,
+        ),
+        ("https://[2001:db8::1]", "https://[2001:0db8::1]", True),
+        ("all://[::1]", "http://example.com", False),
+        ("https://[::1]:8443", "https://[::1]:8443", True),
+        ("http://[::1]:80", "http://[::1]", True),
+        # IPv4 literals are matched as addresses rather than regex strings.
+        ("all://127.0.0.1", "http://127.0.0.1", True),
+        ("all://127.0.0.1", "http://example.com", False),
     ],
 )
 def test_url_matches(pattern, url, expected):
@@ -148,3 +182,23 @@ def test_pattern_priority():
         URLPattern("http://"),
         URLPattern("all://"),
     ]
+
+
+def test_pattern_priority_explicit_default_port():
+    # An explicit default port is a concrete port constraint and must be
+    # considered more specific than a pattern with no port component.
+    matchers = [
+        URLPattern("https://example.com:443"),
+        URLPattern("https://example.com"),
+        URLPattern("https://"),
+    ]
+    random.shuffle(matchers)
+    assert sorted(matchers) == [
+        URLPattern("https://example.com:443"),
+        URLPattern("https://example.com"),
+        URLPattern("https://"),
+    ]
+    assert URLPattern("https://example.com:443").has_port is True
+    assert URLPattern("https://example.com").has_port is False
+    # The public `port` attribute keeps the normalized `URL.port` semantics.
+    assert URLPattern("https://example.com:443").port is None

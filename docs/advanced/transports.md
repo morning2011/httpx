@@ -412,6 +412,14 @@ mounts = {
 }
 ```
 
+Port matching uses the *effective* port: an explicit scheme default port such
+as `https://example.com:443` matches requests to `https://example.com` (whose
+port is normalized to the `https` default of 443) but not requests to any other
+port, while a pattern without a port component continues to match every port.
+IP literal hosts (including IPv6) are compared by address, so equivalent
+textual forms such as `[::1]` and `[0:0:0:0:0:0:0:1]` route to the same
+transport. Scheme and host matching are always case-insensitive.
+
 ### No-proxy support
 
 It is also possible to define requests that _shouldn't_ be routed through the transport.
