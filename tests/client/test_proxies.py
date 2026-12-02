@@ -220,6 +220,97 @@ def test_unsupported_proxy_scheme():
             {"ALL_PROXY": "http://localhost:123", "NO_PROXY": "*"},
             None,
         ),
+        # NO_PROXY matching is case-insensitive for domain names.
+        (
+            "http://www.example4.com",
+            {"ALL_PROXY": "http://localhost:123", "NO_PROXY": "EXAMPLE4.COM"},
+            None,
+        ),
+        (
+            "http://www.example5.com",
+            {"ALL_PROXY": "http://localhost:123", "no_proxy": "Example5.Com"},
+            None,
+        ),
+        # Explicit wildcard domains in NO_PROXY match subdomains only.
+        (
+            "http://www.example6.com",
+            {"ALL_PROXY": "http://localhost:123", "NO_PROXY": "*.example6.com"},
+            None,
+        ),
+        (
+            "http://example6.com",
+            {"ALL_PROXY": "http://localhost:123", "NO_PROXY": "*.example6.com"},
+            "http://localhost:123",
+        ),
+        # NO_PROXY entries may specify a port, for both domains and IPs.
+        (
+            "http://example7.com:8080",
+            {"ALL_PROXY": "http://localhost:123", "NO_PROXY": "example7.com:8080"},
+            None,
+        ),
+        (
+            "http://example7.com:9090",
+            {"ALL_PROXY": "http://localhost:123", "NO_PROXY": "example7.com:8080"},
+            "http://localhost:123",
+        ),
+        (
+            "http://127.0.0.1:8080",
+            {"ALL_PROXY": "http://localhost:123", "NO_PROXY": "127.0.0.1:8080"},
+            None,
+        ),
+        # Bracketed IPv6 literals with ports.
+        (
+            "http://[::1]:8080",
+            {"ALL_PROXY": "http://localhost:123", "NO_PROXY": "[::1]:8080"},
+            None,
+        ),
+        (
+            "http://[::1]:9090",
+            {"ALL_PROXY": "http://localhost:123", "NO_PROXY": "[::1]:8080"},
+            "http://localhost:123",
+        ),
+        # Bare IPv6 literals without a port keep matching the host.
+        (
+            "http://[::1]",
+            {"ALL_PROXY": "http://localhost:123", "NO_PROXY": "::1"},
+            None,
+        ),
+        # IPv4 and IPv6 networks in CIDR notation.
+        (
+            "http://192.168.1.2",
+            {"ALL_PROXY": "http://localhost:123", "NO_PROXY": "192.168.0.0/16"},
+            None,
+        ),
+        (
+            "http://10.0.0.1",
+            {"ALL_PROXY": "http://localhost:123", "NO_PROXY": "192.168.0.0/16"},
+            "http://localhost:123",
+        ),
+        (
+            "http://[2001:db8::1]",
+            {"ALL_PROXY": "http://localhost:123", "NO_PROXY": "2001:db8::/32"},
+            None,
+        ),
+        (
+            "http://[2002::1]",
+            {"ALL_PROXY": "http://localhost:123", "NO_PROXY": "2001:db8::/32"},
+            "http://localhost:123",
+        ),
+        # localhost with an explicit port.
+        (
+            "http://localhost:3000",
+            {"ALL_PROXY": "http://localhost:123", "NO_PROXY": "localhost:3000"},
+            None,
+        ),
+        # Malformed NO_PROXY entries are ignored rather than raising.
+        (
+            "http://example8.com",
+            {
+                "ALL_PROXY": "http://localhost:123",
+                "NO_PROXY": "[,example8.com:badport,1.2.3.4/99,::1/129",
+            },
+            "http://localhost:123",
+        ),
     ],
 )
 @pytest.mark.parametrize("client_class", [httpx.Client, httpx.AsyncClient])
@@ -234,6 +325,51 @@ def test_proxies_environ(monkeypatch, client_class, url, env, expected):
         assert transport == client._transport
     else:
         assert transport._pool._proxy_url == url_to_origin(expected)
+
+
+@pytest.mark.parametrize("client_class", [httpx.Client, httpx.AsyncClient])
+def test_proxy_environment_variable_casing(monkeypatch, client_class):
+    # The lowercase spelling of a proxy variable takes precedence over the
+    # uppercase spelling (stdlib getproxies semantics), but either works.
+    monkeypatch.setenv("HTTP_PROXY", "http://uppercase:1")
+    monkeypatch.setenv("http_proxy", "http://lowercase:2")
+
+    client = client_class()
+    transport = client._transport_for_url(httpx.URL("http://example.com"))
+    assert transport._pool._proxy_url == url_to_origin("http://lowercase:2")
+
+
+@pytest.mark.parametrize("client_class", [httpx.Client, httpx.AsyncClient])
+def test_scheme_specific_proxy_beats_all_proxy(monkeypatch, client_class):
+    monkeypatch.setenv("ALL_PROXY", "http://all-proxy:1")
+    monkeypatch.setenv("HTTPS_PROXY", "http://https-proxy:2")
+
+    client = client_class()
+    transport = client._transport_for_url(httpx.URL("https://example.com"))
+    assert transport._pool._proxy_url == url_to_origin("http://https-proxy:2")
+
+
+@pytest.mark.parametrize("client_class", [httpx.Client, httpx.AsyncClient])
+def test_explicit_proxy_overrides_environment(monkeypatch, client_class):
+    # An explicit proxy argument wins over both proxy env vars and NO_PROXY.
+    monkeypatch.setenv("ALL_PROXY", "http://env-proxy:1")
+    monkeypatch.setenv("NO_PROXY", "example.com")
+
+    client = client_class(proxy="http://explicit-proxy:2")
+    transport = client._transport_for_url(httpx.URL("http://example.com"))
+    assert transport._pool._proxy_url == url_to_origin("http://explicit-proxy:2")
+
+
+@pytest.mark.parametrize("client_class", [httpx.Client, httpx.AsyncClient])
+def test_malformed_no_proxy_does_not_raise(monkeypatch, client_class):
+    monkeypatch.setenv("ALL_PROXY", "http://localhost:123")
+    monkeypatch.setenv("NO_PROXY", "[::1,example.com:badport,1.2.3.4/99")
+
+    client = client_class()
+    # Construction and transport lookup must both succeed, falling back on
+    # the regular proxy for a non-matching URL.
+    transport = client._transport_for_url(httpx.URL("http://example.com"))
+    assert transport._pool._proxy_url == url_to_origin("http://localhost:123")
 
 
 @pytest.mark.parametrize(

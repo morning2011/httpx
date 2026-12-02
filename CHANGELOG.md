@@ -4,6 +4,29 @@ All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
+## Unreleased
+
+### Changed
+
+* `HTTP_PROXY`, `HTTPS_PROXY`, `ALL_PROXY` and `NO_PROXY` are now matched
+  case-insensitively, with the lowercase spelling of a variable taking
+  precedence when both are set. Scheme-specific proxy variables take
+  precedence over `ALL_PROXY`, and an explicitly configured proxy always
+  takes precedence over the environment.
+
+### Fixed
+
+* `NO_PROXY` entries with an explicit port, such as `example.com:8080` or
+  `[::1]:8080`, are now parsed and matched correctly instead of raising an
+  `InvalidURL` error.
+* `NO_PROXY` entries in CIDR notation, such as `192.168.0.0/16` or
+  `2001:db8::/32`, now actually bypass the proxy for addresses inside the
+  network. Previously the generated pattern never matched any request.
+* Wildcard domains such as `*.example.com` are handled without generating
+  invalid double-wildcard patterns.
+* Malformed `NO_PROXY` entries are ignored rather than preventing the
+  client from being constructed.
+
 ## 0.29.0 (26 November, 2026)
 
 * Minimum supported Python version is now 3.10
