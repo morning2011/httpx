@@ -1,0 +1,260 @@
+==============================================================================
+ENVIRONMENT
+==============================================================================
+python      : 3.12.3 (/srv/fb2/morning2011/0073-httpx-9-87fc5a3a/venv-analysis/bin/python)
+httpx       : 0.29.0 @ /srv/fb2/morning2011/0073-httpx-9-87fc5a3a/httpx/__init__.py
+httpcore    : 1.0.9
+anyio       : 4.16.0
+sniffio     : 1.3.1
+h11         : 0.16.0
+uvicorn     : 0.55.0
+starlette   : 1.10.0
+trio        : 0.35.0
+wsgiref     : stdlib @ /usr/lib/python3.12/wsgiref/handlers.py
+
+[harness] uvicorn listening on http://127.0.0.1:46217
+[harness] wsgiref listening on http://127.0.0.1:37735
+
+==============================================================================
+ASGI-LOCAL A1: whole app (incl. post-send background) runs inside
+handle_async_request; response is fully buffered before Response is built
+==============================================================================
+[A1] +  0.001s | app entered
+[A1] +  0.001s | send(response.start) returned
+[A1] +  0.001s | send(body chunk1, more_body=True) returned
+[A1] +  0.001s | send(final body, more_body=False) returned -> response_complete.set()
+[A1] +  0.001s | background work START (awaited inside the app coroutine)
+[A1] +  0.201s | background work END; app about to return
+[A1] +  0.202s | client.get returned after 0.202s; content=b'chunk1-chunk2'; closed=True
+[CHECK PASS] A1 body is the joined buffered parts | b'chunk1-chunk2'
+[CHECK PASS] A1 client.get waits for in-app background (>=0.20s) | dur=0.202s
+[CHECK PASS] A1 background completed before client.get returned
+[CHECK PASS] A1 client wraps stream in BoundAsyncStream | BoundAsyncStream
+[CHECK PASS] A1 inner stream is ASGIResponseStream | ASGIResponseStream
+[CHECK PASS] A1 body_parts preserves every send() chunk | [b'chunk1-', b'chunk2']
+[CHECK PASS] A1 ASGIResponseStream does not override aclose (no resource to release)
+[A1] +  0.202s | app entered
+[A1] +  0.202s | send(response.start) returned
+[A1] +  0.202s | send(body chunk1, more_body=True) returned
+[A1] +  0.202s | send(final body, more_body=False) returned -> response_complete.set()
+[A1] +  0.202s | background work START (awaited inside the app coroutine)
+[A1] +  0.403s | background work END; app about to return
+[A1] +  0.403s | client.stream entered after 0.201s -- app already fully ran
+[A1] +  0.403s | aiter_raw chunks = [b'chunk1-chunk2']
+[CHECK PASS] A1 stream=True still joins the whole app first | enter=0.201s
+[CHECK PASS] A1 'streaming' yields one joined buffer | [b'chunk1-chunk2']
+[CHECK PASS] A1 stream context closes response
+
+==============================================================================
+ASGI-LOCAL A2: receive() after request exhaustion blocks on
+response_complete, then synthesizes http.disconnect (spec sentence)
+==============================================================================
+[A2] +  0.000s | receive -> type=http.request body=b'abc' more_body=True
+[A2] +  0.000s | receive -> type=http.request body=b'' more_body=False
+[A2] +  0.000s | final body sent; calling receive() again (ASGI spec: disconnect after response sent)
+[A2] +  0.000s | post-final receive -> http.disconnect
+[CHECK PASS] A2 response delivered | b'done'
+[CHECK PASS] A2 sequence ends with synthesized http.disconnect | ['http.request', 'http.request', 'http.disconnect']
+[CHECK PASS] A2 data chunk is reported more_body=True then an empty more_body=False | [('http.request', b'abc', True), ('http.request', b'', False)]
+
+==============================================================================
+ASGI-LOCAL A3: an app that waits for http.disconnect BEFORE sending
+the final body deadlocks: nothing can set response_complete; httpx
+timeouts (request.extensions['timeout']) are never read by the transport
+==============================================================================
+[A3] +  0.000s | response.start sent; parking in receive() waiting for disconnect
+[A3] +  0.000s | receive -> http.request
+[A3] +  0.000s | receive -> http.request
+[A3] +  0.000s | app is parked. Waiting 0.4s (>4x the configured 0.1s httpx timeout)...
+[CHECK PASS] A3 httpx timeout=0.1 does NOT fire for ASGITransport | request task still pending after 0.4s
+[A3] +  0.401s | app raised CancelledError at its await point (no disconnect message)
+[A3] +  0.401s | app finally block executed
+[A3] +  0.401s | probe cancelled the request task (simulating client disconnect)
+[CHECK PASS] A3 cancellation runs app finally
+[CHECK PASS] A3 app never received http.disconnect
+[CHECK PASS] A3 app observed CancelledError instead
+
+==============================================================================
+ASGI-LOCAL A4: cancelling the client request while the app produces
+slowly propagates CancelledError into the app; no Response is returned
+==============================================================================
+[A4] +  0.000s | app sent first buffered chunk, now sleeping between productions
+[A4] +  0.050s | app CancelledError at slow production await
+[A4] +  0.051s | app finally ran
+[A4] +  0.051s | client.get task ended with CancelledError
+[CHECK PASS] A4 cancellation surfaces as CancelledError to caller | CancelledError
+[CHECK PASS] A4 app cleanup ran
+
+==============================================================================
+ASGI-LOCAL A5: direct transport call; closing the returned stream
+after the app has already finished cannot reach the app
+==============================================================================
+[A5] +  0.000s | app finished (set event)
+[CHECK PASS] A5 app finished before Response exists
+[CHECK PASS] A5 stream type is ASGIResponseStream
+[CHECK PASS] A5 Response marked closed; stream aclose is base no-op
+[CHECK PASS] A5 base AsyncByteStream.aclose is a no-op coroutine
+
+==============================================================================
+ASGI-LOCAL A6: Starlette BackgroundTask runs AFTER final send but
+INSIDE the awaited app coroutine -> client.get waits for it
+==============================================================================
+[A6] +  0.000s | Starlette BackgroundTask started (post-send)
+[A6] +  0.251s | Starlette BackgroundTask ended
+[A6] +  0.251s | client.get returned after 0.251s text='ok'; order=['bg-start', 'bg-end', 'client-return']
+[CHECK PASS] A6 starlette response body | ok
+[CHECK PASS] A6 background fully ran before client return | ['bg-start', 'bg-end', 'client-return']
+[CHECK PASS] A6 client latency includes background (>=0.25s) | 0.251s
+
+==============================================================================
+ASGI-LOCAL A7: fire-and-forget asyncio.create_task inside the app
+is NOT tracked by ASGITransport; it lives on the caller's event loop
+==============================================================================
+[A7] +  0.000s | app returned without awaiting spawned task
+[A7] +  0.000s | client.get returned after 0.000s content=b'spawned'
+[CHECK PASS] A7 response fast (does not join spawned task) | 0.000s
+[CHECK PASS] A7 spawned task still running at client return
+[A7] +  0.000s | spawned task START
+[A7] +  0.301s | spawned task END
+[CHECK PASS] A7 spawned task completes on the shared caller loop
+[A7b] +  0.000s | long spawned task START (sleep 10s)
+[A7b] +  0.000s | request done; the spawned task is still pending and unreferenced by transport
+[A7b] +  0.000s | probe cancelled the orphan task itself (transport never tracked it)
+[CHECK PASS] A7b transport has no task registry (ASGITransport __dict__ keys)
+
+==============================================================================
+NET-B1: real TCP + httpcore + uvicorn; client reads one chunk then
+closes the response -> socket teardown -> uvicorn delivers http.disconnect
+==============================================================================
+[CHECK PASS] B1 status 200 | 200
+[B1-client] +  0.154s | response stream chain: BoundAsyncStream -> AsyncResponseStream -> PoolByteStream -> HTTP11ConnectionByteStream
+[CHECK PASS] B1 chain Bound -> httpx AsyncResponseStream -> httpcore Pool -> h11 stream | BoundAsyncStream -> AsyncResponseStream -> PoolByteStream -> HTTP11ConnectionByteStream
+[B1-client] +  0.155s | read first raw chunk b'chunk0\n'[NET-SRV/B1] +  0.155s | sent first body chunk with more_body=True (response still open)
+[NET-SRV/B1] +  0.155s | receive() -> http.request
+
+[CHECK PASS] B1 first chunk | b'chunk0\n'
+[B1-client] +  0.156s | stream context exited -> Response.aclose() -> chain aclose -> socket close
+[NET-SRV/B1] +  0.156s | receive() -> http.disconnect
+[NET-SRV/B1] +  0.257s | disconnect cleanup work finished
+[CHECK PASS] B1 uvicorn ran disconnect cleanup | disconnect_seen=True
+[CHECK PASS] B1 server receive() observed http.disconnect | http.disconnect
+[NET-SRV/B1] server-side timeline (4 events):
+    +  0.155s | sent first body chunk with more_body=True (response still open)
+    +  0.155s | receive() -> http.request
+    +  0.156s | receive() -> http.disconnect
+    +  0.257s | disconnect cleanup work finished
+
+==============================================================================
+NET-B2: cancelling client.get mid-body -> client send() except handler
+calls response.aclose() -> same socket teardown -> server disconnect
+==============================================================================
+[NET-SRV/B2] +  0.015s | sent first body chunk with more_body=True (response still open)
+[NET-SRV/B2] +  0.015s | receive() -> http.request
+[CHECK PASS] B2 get still pending while response body open
+[B2-client] +  0.215s | client.get terminated by CancelledError
+[CHECK PASS] B2 caller sees CancelledError | CancelledError
+[NET-SRV/B2] +  0.216s | receive() -> http.disconnect
+[NET-SRV/B2] +  0.316s | disconnect cleanup work finished
+[CHECK PASS] B2 server observed disconnect + cleanup after task cancel | ok=True recv=http.disconnect
+[NET-SRV/B2] server-side timeline (4 events):
+    +  0.015s | sent first body chunk with more_body=True (response still open)
+    +  0.015s | receive() -> http.request
+    +  0.216s | receive() -> http.disconnect
+    +  0.316s | disconnect cleanup work finished
+
+==============================================================================
+NET-B3: real server sends final body (Content-Length) then runs a
+0.5s background; client.get returns as soon as bytes arrive -- overlap
+==============================================================================
+[B3-client] +  0.016s | client.get returned after 0.016s content=b'ok'
+[CHECK PASS] B3 body ok | b'ok'
+[NET-SRV/B3] +  0.016s | final http.response.body handed to uvicorn send() (writes EndOfMessage)
+[NET-SRV/B3] +  0.517s | server background work finished
+[B3-client] +  0.517s | server final-send rel=0.016s bg-end rel=0.517s client-return rel~0.016s
+[CHECK PASS] B3 client returns before server background finishes | client=0.016 bg_end=0.5166967749973992
+[CHECK PASS] B3 server background still ran to completion
+[NET-SRV/B3] server-side timeline (2 events):
+    +  0.016s | final http.response.body handed to uvicorn send() (writes EndOfMessage)
+    +  0.517s | server background work finished
+
+==============================================================================
+WSGI-LOCAL C1: generator app; WSGIByteStream ctor eagerly pulls the
+first chunk; early response.close() forwards to generator.close()
+(PEP 3333) -> GeneratorExit in the app generator's finally
+==============================================================================
+[C1] +  0.000s | app body called start_response and returned generator
+[C1] +  0.000s | generator executes up to first yield (driven by WSGIByteStream ctor)
+[C1] +  0.000s | handle_request returned in 0.0000s; first_yield already happened=True
+[CHECK PASS] C1 first chunk + start_response executed eagerly inside handle_request
+[CHECK PASS] C1 returned stream is WSGIByteStream | WSGIByteStream
+[CHECK PASS] C1 WSGIByteStream.close is bound to the app generator's close
+[CHECK PASS] C1 first iter_raw chunk is the prefetched chunk0 | b'chunk0'
+[C1] +  0.000s | generator caught GeneratorExit
+[C1] +  0.000s | generator finally ran
+[CHECK PASS] C1 Response.is_closed
+[CHECK PASS] C1 early close delivered GeneratorExit and ran finally synchronously | {'first_yield': True, 'gen_exc': 'GeneratorExit', 'closed': True}
+
+==============================================================================
+WSGI-LOCAL C2: full read exhausts the generator; request body is
+fully buffered via request.read() + io.BytesIO before the app runs
+==============================================================================
+[C2] +  0.000s | generator exhausted by consumer
+[C2] +  0.000s | generator finally ran on exhaustion/close
+[CHECK PASS] C2 concatenated body | b'hello world'
+[CHECK PASS] C2 wsgi.input is an in-memory BytesIO with the full request | BytesIO b'abc'
+[CHECK PASS] C2 generator parts pulled lazily through iteration
+[CHECK PASS] C2 generator finally ran and response auto-closed
+
+==============================================================================
+WSGI-NET C3: wsgiref over TCP + httpx.HTTPTransport; early response
+close closes the socket; the server handler closes the app iterator
+==============================================================================
+[NET-SRV/C3] +  0.014s | wsgi generator: first next() -> yield b'chunk0'
+[CHECK PASS] C3 status 200 | 200
+[C3-client] +  0.015s | response stream chain: BoundSyncStream -> ResponseStream -> PoolByteStream -> HTTP11ConnectionByteStream
+[CHECK PASS] C3 chain Bound -> httpx ResponseStream -> httpcore Pool -> h11 stream | BoundSyncStream -> ResponseStream -> PoolByteStream -> HTTP11ConnectionByteStream
+[NET-SRV/C3] +  0.015s | wsgi generator: resumed after chunk0; parking on proceed gate
+[C3-client] +  0.015s | client read b'chunk0'
+[CHECK PASS] C3 chunk0 | b'chunk0'
+[C3-client] +  0.015s | stream context exited -> socket closed by httpcore
+[NET-SRV/C3] +  0.315s | proceed released; yielding a large second chunk
+[NET-SRV/C3] +  0.315s | wsgi generator received GeneratorExit at yield point
+[NET-SRV/C3] +  0.315s | wsgi generator finally/close executed
+[CHECK PASS] C3 real WSGI server finalized the app iterator after client disconnect
+[C3-client] +  0.315s | server-side generator termination path: GeneratorExit
+[CHECK PASS] C3 iterator finalization observed (GeneratorExit via close, or exhaustion)
+[NET-SRV/C3] server-side timeline (5 events):
+    +  0.014s | wsgi generator: first next() -> yield b'chunk0'
+    +  0.015s | wsgi generator: resumed after chunk0; parking on proceed gate
+    +  0.315s | proceed released; yielding a large second chunk
+    +  0.315s | wsgi generator received GeneratorExit at yield point
+    +  0.315s | wsgi generator finally/close executed
+
+==============================================================================
+WSGI-NET C4: WSGI has no background-task protocol; app spawns a raw
+thread; client.get returns while the thread keeps running
+==============================================================================
+[NET-SRV/C4] +  0.014s | wsgi background thread START
+[C4-client] +  0.014s | client.get returned after 0.001s content=b'done'
+[CHECK PASS] C4 body done | b'done'
+[CHECK PASS] C4 client returns before background thread finishes
+[NET-SRV/C4] +  0.514s | wsgi background thread END
+[CHECK PASS] C4 background thread completes independently
+[NET-SRV/C4] server-side timeline (2 events):
+    +  0.014s | wsgi background thread START
+    +  0.514s | wsgi background thread END
+
+==============================================================================
+ASGI-LOCAL TRIO: same wait-for-disconnect deadlock under trio;
+create_event() selects trio.Event; cancellation is trio.Cancelled
+==============================================================================
+[TRIO] +  0.001s | app receive -> http.request more_body=True
+[TRIO] +  0.001s | app receive -> http.request more_body=False
+[TRIO] +  0.501s | app received trio.Cancelled
+[TRIO] +  0.501s | app finally ran
+[CHECK PASS] TRIO move_on_after cancelled the stuck request | {'cancelled': True, 'cleanup': True, 'scope_cancelled': True}
+[CHECK PASS] TRIO app observed trio.Cancelled and ran finally (no disconnect message) | {'cancelled': True, 'cleanup': True, 'scope_cancelled': True}
+
+==============================================================================
+SUMMARY: 61 checks passed, 0 failed
+==============================================================================

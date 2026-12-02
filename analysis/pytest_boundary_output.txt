@@ -1,0 +1,19 @@
+============================= test session starts ==============================
+platform linux -- Python 3.12.3, pytest-9.2.0, pluggy-1.7.0 -- /srv/fb2/morning2011/0073-httpx-9-87fc5a3a/venv-analysis/bin/python
+cachedir: .pytest_cache
+rootdir: /srv/fb2/morning2011/0073-httpx-9-87fc5a3a
+configfile: pyproject.toml
+plugins: anyio-4.16.0
+collecting ... collected 9 items
+
+tests/test_local_transport_lifecycle_boundary.py::test_asgi_app_and_background_run_before_response_is_returned PASSED [ 11%]
+tests/test_local_transport_lifecycle_boundary.py::test_asgi_receive_sequence_and_synthesized_disconnect PASSED [ 22%]
+tests/test_local_transport_lifecycle_boundary.py::test_asgi_disconnect_wait_before_final_body_needs_cancellation PASSED [ 33%]
+tests/test_local_transport_lifecycle_boundary.py::test_asgi_cancellation_reaches_app_as_cancelled_error PASSED [ 44%]
+tests/test_local_transport_lifecycle_boundary.py::test_asgi_close_after_returned_stream_cannot_reach_finished_app PASSED [ 55%]
+tests/test_local_transport_lifecycle_boundary.py::test_wsgi_eager_first_chunk_then_early_close_closes_generator PASSED [ 66%]
+tests/test_local_transport_lifecycle_boundary.py::test_wsgi_full_read_buffers_request_and_exhausts_generator PASSED [ 77%]
+tests/test_local_transport_lifecycle_boundary.py::test_wsgi_app_that_never_calls_start_response_hits_transport_assert PASSED [ 88%]
+tests/test_local_transport_lifecycle_boundary.py::test_wsgi_close_forwards_to_custom_result_close PASSED [100%]
+
+============================== 9 passed in 0.27s ===============================
